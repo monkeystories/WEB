@@ -93,7 +93,7 @@
   db.from('cms_settings').select('settings').eq('id',1).maybeSingle(),
   db.from('ad_slots').select('slot_key,label,height_px,ad_code,enabled').in('slot_key',['story_top','chapter_mid','reader_footer'])
  ]);
- const isSafeStaticAd=markup=>!!markup&&!/<\\s*(script|iframe|object|embed|form|video|audio)\\b|\\bon[a-z]+\\s*=|javascript:|data:text\\/html/i.test(markup);
+ const isSafeStaticAd=markup=>!!markup&&!/<\s*(script|iframe|object|embed|form|video|audio)\b|\bon[a-z]+\s*=|javascript:|data:text\/html/i.test(markup);
  if(adSettings?.settings?.adsEnabled===true){
   (adSlots||[]).forEach(slot=>{
    if(!slot.enabled||!isSafeStaticAd(slot.ad_code))return;
