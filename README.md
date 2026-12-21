@@ -25,3 +25,7 @@ Project: `rgurxcwmwgtvuwosopww` (Singapore). The public publishable key is confi
 
 ## Local testing
 Open through a local static server (not file://), then test sign-in, published stories and RLS behavior.
+
+
+## CMS-connected reader
+The reader displays published stories and chapters from the Monkeystories CMS, supports bookmarks and moderated comments, records views through `record_story_view`, and renders only enabled standard ad slots in a sandboxed iframe. Rewarded unlocks are not enabled until server-side provider verification is configured.
