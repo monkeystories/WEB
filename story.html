@@ -14,25 +14,24 @@
 <main class="reader" id="reader"><p class="small">Loading story…</p></main>
 <script>
 (async()=>{
- const root=document.querySelector('#reader'),params=new URLSearchParams(location.search),id=params.get('id'),slug=params.get('slug'),cfg=window.MONKEYSTORIES_CONFIG||{};
+ const root=document.querySelector('#reader'),params=new URLSearchParams(location.search),id=params.get('id'),slug=params.get('slug'),requestedChapter=params.get('chapter'),cfg=window.MONKEYSTORIES_CONFIG||{};
  if(!window.supabase||!cfg.SUPABASE_URL||!cfg.SUPABASE_PUBLISHABLE_KEY){root.textContent='The reading service is not configured.';return}
  const db=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_PUBLISHABLE_KEY);
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const safe=s=>DOMPurify.sanitize(s||'',{USE_PROFILES:{html:true}});
- const textHtml=s=>safe(String(s||'').split(/\\n{2,}/).map(x=>'<p>'+esc(x).replace(/\\n/g,'<br>')+'</p>').join(''));
+ const textHtml=s=>safe(String(s||'').split(/\n{2,}/).map(x=>'<p>'+esc(x).replace(/\n/g,'<br>')+'</p>').join(''));
  const splitChapterContent=(html,ratio=.6)=>{
-  const doc=new DOMParser().parseFromString('<div id="split-root">'+safe(html)+'</div>','text/html'),rootNode=doc.querySelector('#split-root');
-  const walker=doc.createTreeWalker(rootNode,NodeFilter.SHOW_TEXT),nodes=[];let total=0,n;
+  const parsed=new DOMParser().parseFromString('<div id="split-root">'+safe(html)+'</div>','text/html'),node=parsed.querySelector('#split-root');
+  const walker=parsed.createTreeWalker(node,NodeFilter.SHOW_TEXT),nodes=[];let total=0,n;
   while((n=walker.nextNode())){nodes.push(n);total+=n.nodeValue.length}
-  if(!total)return {preview:rootNode.innerHTML,locked:''};
+  if(total<2)return {preview:node.innerHTML,locked:''};
   const target=Math.max(1,Math.min(total-1,Math.floor(total*ratio)));let count=0,splitNode=nodes[nodes.length-1],splitOffset=splitNode.nodeValue.length;
-  for(const node of nodes){if(count+node.nodeValue.length>=target){splitNode=node;splitOffset=target-count;break}count+=node.nodeValue.length}
-  const a=doc.createRange();a.setStart(rootNode,0);a.setEnd(splitNode,splitOffset);
-  const b=doc.createRange();b.setStart(splitNode,splitOffset);b.setEnd(rootNode,rootNode.childNodes.length);
-  const left=doc.createElement('div'),right=doc.createElement('div');left.append(a.cloneContents());right.append(b.cloneContents());
+  for(const item of nodes){if(count+item.nodeValue.length>=target){splitNode=item;splitOffset=target-count;break}count+=item.nodeValue.length}
+  const before=parsed.createRange(),after=parsed.createRange();
+  before.setStart(node,0);before.setEnd(splitNode,splitOffset);after.setStart(splitNode,splitOffset);after.setEnd(node,node.childNodes.length);
+  const left=parsed.createElement('div'),right=parsed.createElement('div');left.append(before.cloneContents());right.append(after.cloneContents());
   return {preview:safe(left.innerHTML),locked:safe(right.innerHTML)};
  };
- const lockedChapterParts=new Map();
  const postQuery=id?db.from('posts').select('id,title,slug,excerpt,content,cover_url,language,seo_title,seo_description,categories(name)').eq('id',id):db.from('posts').select('id,title,slug,excerpt,content,cover_url,language,seo_title,seo_description,categories(name)').eq('slug',slug||'');
  const [{data:p,error},{data:{session}}]=await Promise.all([postQuery.eq('status','published').maybeSingle(),db.auth.getSession()]);
  if(error||!p){root.textContent='This story does not exist or has not been published.';return}
@@ -40,23 +39,45 @@
  const {data:chapters,error:chapterError}=await db.from('chapters').select('id,title,chapter_number,content,is_locked,status,published_at,sort_order').eq('post_id',p.id).eq('status','published').order('sort_order',{ascending:true}).order('chapter_number',{ascending:true});
  if(chapterError)console.warn(chapterError);
  const list=chapters||[];
- let html='<article class="story-intro"><p class="eyebrow">'+esc(p.categories?.name||'MONKEYSTORIES')+' · '+esc((p.language||'en').toUpperCase())+'</p>'+(p.cover_url?'<img class="reader-cover" src="'+esc(p.cover_url)+'" alt="'+esc(p.title)+'">':'')+'<h1>'+esc(p.title)+'</h1><p class="story-excerpt">'+esc(p.excerpt||'')+'</p><div class="reader-tools"><button id="font-down" class="outline">A−</button><button id="font-up" class="outline">A+</button><button id="theme-toggle" class="outline">Light / Dark</button><span id="bookmark-area"></span></div></article><div data-ad-slot="story_top" hidden class="reader-ad"></div><div data-ad-slot="story_inline" hidden class="reader-ad"></div>';
- if(list.length){html+='<nav class="chapter-index"><h2>Chapters</h2><ol>'+list.map((c,index)=>{const cleanTitle=String(c.title||'').replace(/^Chapter\s+\d+\s*[:：—–-]\s*/i,'').trim();return '<li><a href="#chapter-'+esc(c.id)+'">Chapter '+(index+1)+': '+esc(cleanTitle||('Chapter '+(index+1)))+'</a></li>'}).join('')+'</ol></nav>';for(let index=0;index<list.length;index++){const c=list[index],cleanTitle=String(c.title||'').replace(/^Chapter\\s+\\d+\\s*[:：—–-]\\s*/i,'').trim(),rawContent=/<[a-z][\\s\\S]*>/i.test(c.content||'')?safe(c.content):textHtml(c.content),parts=splitChapterContent(rawContent,.6),lockId='chapter-lock-'+c.id;lockedChapterParts.set(lockId,parts.locked);html+='<article class="chapter reader-chapter" id="chapter-'+esc(c.id)+'"><p class="eyebrow">CHAPTER '+(index+1)+'</p><h2>Chapter '+(index+1)+': '+esc(cleanTitle||('Chapter '+(index+1)))+'</h2><div class="chapter-content">'+parts.preview+'</div><section class="chapter-unlock" id="'+esc(lockId)+'"><p class="unlock-label">60% FREE PREVIEW</p><h3>Unlock the final 40%</h3><p class="small">Watch a rewarded ad to continue reading this chapter.</p><button class="primary unlock-chapter" data-lock-id="'+esc(lockId)+'" data-chapter-id="'+esc(c.id)+'">Watch ad to unlock</button><p class="small unlock-status" aria-live="polite">A verified rewarded-ad completion is required.</p></section></article>'+(index===0?'<div data-ad-slot="chapter_mid" hidden class="reader-ad"></div>':'')}}
+ const currentIndex=Math.max(0,list.findIndex(c=>c.id===requestedChapter));
+ const current=list[currentIndex];
+ const chapterTitle=c=>String(c.title||'').replace(/^Chapter\s+\d+\s*[:：—–-]\s*/i,'').trim();
+ const chapterUrl=index=>'story.html?id='+encodeURIComponent(p.id)+'&chapter='+encodeURIComponent(list[index].id);
+ let html='<article class="story-intro"><p class="eyebrow">'+esc(p.categories?.name||'MONKEYSTORIES')+' · '+esc((p.language||'en').toUpperCase())+'</p>'+(p.cover_url?'<img class="reader-cover" src="'+esc(p.cover_url)+'" alt="'+esc(p.title)+'">':'')+'<h1>'+esc(p.title)+'</h1><p class="story-excerpt">'+esc(p.excerpt||'')+'</p><div class="reader-tools"><button id="font-down" class="outline">A−</button><button id="font-up" class="outline">A+</button><button id="theme-toggle" class="outline">Light / Dark</button><span id="bookmark-area"></span></div></article><div data-ad-slot="story_top" hidden class="reader-ad"></div>';
+ if(list.length&&current){
+  const parts=splitChapterContent(/<[a-z][\s\S]*>/i.test(current.content||'')?safe(current.content):textHtml(current.content),.6);
+  const lockId='chapter-lock-'+current.id;
+  html+='<nav class="chapter-navigation" aria-label="Chapter navigation"><a class="outline '+(currentIndex===0?'is-disabled':'')+'" '+(currentIndex===0?'aria-disabled="true"':'href="'+chapterUrl(currentIndex-1)+'"')+'>← Previous</a><span>Chapter '+(currentIndex+1)+' of '+list.length+'</span><a class="outline '+(currentIndex===list.length-1?'is-disabled':'')+'" '+(currentIndex===list.length-1?'aria-disabled="true"':'href="'+chapterUrl(currentIndex+1)+'"')+'>Next chapter →</a></nav>';
+  html+='<article class="chapter reader-chapter" id="chapter-'+esc(current.id)+'"><p class="eyebrow">CHAPTER '+(currentIndex+1)+'</p><h2>Chapter '+(currentIndex+1)+': '+esc(chapterTitle(current)||('Chapter '+(currentIndex+1)))+'</h2><div class="chapter-content">'+parts.preview+'</div>';
+  if(parts.locked){html+='<section class="chapter-unlock" id="'+esc(lockId)+'"><p class="unlock-label">60% FREE PREVIEW</p><h3>Unlock the final 40%</h3><p class="small">Watch a rewarded ad to continue. If no ad is available, this chapter will unlock automatically after 10 seconds.</p><button class="primary unlock-chapter" data-lock-id="'+esc(lockId)+'" data-chapter-id="'+esc(current.id)+'">Watch ad to unlock</button><p class="small unlock-status" aria-live="polite">Checking ad availability…</p></section>'}
+  html+='</article><div data-ad-slot="chapter_mid" hidden class="reader-ad"></div>';
+  html+='<nav class="chapter-navigation bottom-chapter-navigation" aria-label="Chapter navigation"><a class="outline '+(currentIndex===0?'is-disabled':'')+'" '+(currentIndex===0?'aria-disabled="true"':'href="'+chapterUrl(currentIndex-1)+'"')+'>← Previous chapter</a><a class="outline '+(currentIndex===list.length-1?'is-disabled':'')+'" '+(currentIndex===list.length-1?'aria-disabled="true"':'href="'+chapterUrl(currentIndex+1)+'"')+'>Next chapter →</a></nav>';
+ }else if(list.length){html+='<p class="small">This chapter is unavailable.</p>'}
  else if(p.content){html+='<article class="chapter reader-chapter"><div class="chapter-content">'+safe(p.content)+'</div></article>'}
  else{html+='<p class="small">This story has no published chapters yet.</p>'}
  html+='<div data-ad-slot="reader_footer" hidden class="reader-ad"></div><section class="chapter comments-section"><h2>Comments</h2><div id="comments">Loading comments…</div><form id="comment-form" hidden><label>Write a comment<textarea id="comment-body" rows="4" maxlength="3000" required></textarea></label><button class="primary">Post Comment</button><p id="comment-msg" class="small"></p></form><p id="comment-login" class="small"></p></section>';
  root.innerHTML=html;
- root.querySelectorAll('.unlock-chapter').forEach(button=>button.addEventListener('click',async()=>{
-  const lockId=button.dataset.lockId,chapterId=button.dataset.chapterId,status=button.parentElement.querySelector('.unlock-status'),provider=window.MONKEYSTORIES_REWARDED_ADS;
-  if(!provider||typeof provider.showRewardedAd!=='function'){status.textContent='Rewarded ads are not configured yet. This chapter remains locked.';return}
-  button.disabled=true;status.textContent='Loading rewarded ad…';
-  try{const result=await provider.showRewardedAd({chapterId,postId:p.id});
-   if(!result?.proof||!result?.provider){status.textContent='The ad provider did not return verification data. The chapter remains locked.';button.disabled=false;return}
-   const {data:verification,error:verificationError}=await db.functions.invoke('verify-rewarded-ad',{body:{provider:result.provider,proof:result.proof,chapterId,postId:p.id}});
-   if(verificationError||verification?.verified!==true){status.textContent='The server could not verify this ad view. The chapter remains locked.';button.disabled=false;return}
-   const section=button.closest('.chapter-unlock'),chapter=button.closest('.reader-chapter');chapter.querySelector('.chapter-content').insertAdjacentHTML('beforeend',lockedChapterParts.get(lockId)||'');lockedChapterParts.delete(lockId);section.remove();
-  }catch(error){status.textContent='The rewarded ad could not be completed. Please try again.';button.disabled=false;console.warn(error)}
- }));
+ const unlockSection=document.querySelector('.chapter-unlock');
+ if(unlockSection){
+  const button=unlockSection.querySelector('.unlock-chapter'),status=unlockSection.querySelector('.unlock-status'),chapterNode=document.querySelector('.reader-chapter'),provider=window.MONKEYSTORIES_REWARDED_ADS;
+  let unlocked=false,timer=null;
+  const reveal=()=>{if(unlocked)return;unlocked=true;if(timer)clearInterval(timer);chapterNode.querySelector('.chapter-content').insertAdjacentHTML('beforeend',parts.locked);unlockSection.remove()};
+  const startFallback=()=>{let remaining=10;button.disabled=true;button.textContent='Unlocking in '+remaining+'s';status.textContent='No rewarded ad is available. The chapter will unlock in '+remaining+' seconds.';timer=setInterval(()=>{remaining--;if(remaining<=0){clearInterval(timer);reveal()}else{button.textContent='Unlocking in '+remaining+'s';status.textContent='No ad available — unlocking in '+remaining+' seconds.'}},1000)};
+  if(!provider||typeof provider.showRewardedAd!=='function'){startFallback()}
+  else{button.disabled=false;status.textContent='A rewarded ad is available. Select the button to watch it.'}
+  button.addEventListener('click',async()=>{
+   if(unlocked||button.disabled)return;
+   button.disabled=true;button.textContent='Loading ad…';status.textContent='Loading rewarded ad…';
+   try{
+    const result=await provider.showRewardedAd({chapterId:current.id,postId:p.id});
+    if(!result||result.available===false||result.noFill===true){startFallback();return}
+    if(!result.proof||!result.provider){button.disabled=false;button.textContent='Try rewarded ad again';status.textContent='The ad could not be verified. Please try again.';return}
+    const {data:verification,error:verificationError}=await db.functions.invoke('verify-rewarded-ad',{body:{provider:result.provider,proof:result.proof,chapterId:current.id,postId:p.id}});
+    if(verificationError||verification?.verified!==true){button.disabled=false;button.textContent='Try rewarded ad again';status.textContent='The server could not verify this ad. The chapter remains locked.';return}
+    reveal();
+   }catch(error){startFallback();console.warn(error)}
+  });
+ }
  let fontSize=18;const applyFont=()=>document.querySelectorAll('.chapter-content').forEach(el=>el.style.fontSize=fontSize+'px');
  document.querySelector('#font-down').onclick=()=>{fontSize=Math.max(15,fontSize-1);applyFont()};document.querySelector('#font-up').onclick=()=>{fontSize=Math.min(26,fontSize+1);applyFont()};document.querySelector('#theme-toggle').onclick=()=>document.body.classList.toggle('reader-dark');
  const {data:existing}=session?await db.from('bookmarks').select('post_id').eq('user_id',session.user.id).eq('post_id',p.id).maybeSingle():{data:null};
@@ -65,10 +86,11 @@
  const {data:comments}=await db.from('comments').select('body,created_at').eq('post_id',p.id).eq('status','approved').order('created_at',{ascending:false});
  document.querySelector('#comments').innerHTML=(comments||[]).map(c=>'<div class="comment"><p>'+esc(c.body)+'</p><span class="small">'+new Date(c.created_at).toLocaleString('en-US')+'</span></div>').join('')||'<p class="small">No approved comments yet.</p>';
  if(session){document.querySelector('#comment-form').hidden=false;document.querySelector('#comment-form').onsubmit=async e=>{e.preventDefault();const body=document.querySelector('#comment-body').value.trim();const r=await db.from('comments').insert({post_id:p.id,user_id:session.user.id,body,status:'pending'});document.querySelector('#comment-msg').textContent=r.error?.message||'Your comment has been submitted and is awaiting moderation.';if(!r.error)e.target.reset()};
-  await db.from('reading_history').upsert({user_id:session.user.id,post_id:p.id,chapter_id:list[0]?.id||null,progress:0,updated_at:new Date().toISOString()},{onConflict:'user_id,post_id'});
+  await db.from('reading_history').upsert({user_id:session.user.id,post_id:p.id,chapter_id:current?.id||null,progress:0,updated_at:new Date().toISOString()},{onConflict:'user_id,post_id'});
  }else document.querySelector('#comment-login').textContent='Sign in to post a comment. Comments are reviewed before they appear.';
- await db.rpc('record_story_view',{p_post_id:p.id,p_chapter_id:null});
- const ads=await db.from('ad_slots').select('label,height_px,ad_code,enabled').eq('slot_key','story_inline').maybeSingle();if(!ads.error&&ads.data?.enabled&&ads.data.ad_code){const host=document.querySelector('[data-ad-slot="story_inline"]'),frame=document.createElement('iframe');frame.title=ads.data.label||'Advertisement';frame.loading='lazy';frame.setAttribute('sandbox','allow-scripts allow-popups');frame.style.cssText='width:100%;height:'+Math.min(1200,Math.max(50,Number(ads.data.height_px)||250))+'px;border:0';frame.srcdoc=ads.data.ad_code;host.replaceChildren(frame);host.hidden=false}
+ await db.rpc('record_story_view',{p_post_id:p.id,p_chapter_id:current?.id||null});
+ const {data:adSlots}=await db.from('ad_slots').select('slot_key,label,height_px,ad_code,enabled').in('slot_key',['story_top','chapter_mid','reader_footer']);
+ (adSlots||[]).forEach(slot=>{if(!slot.enabled||!slot.ad_code)return;const host=document.querySelector('[data-ad-slot="'+slot.slot_key+'"]');if(!host)return;const frame=document.createElement('iframe');frame.title=slot.label||'Advertisement';frame.loading='lazy';frame.setAttribute('sandbox','allow-scripts allow-popups');frame.style.cssText='width:100%;height:'+Math.min(1200,Math.max(50,Number(slot.height_px)||250))+'px;border:0';frame.srcdoc=slot.ad_code;host.replaceChildren(frame);host.hidden=false});
 })();
 </script>
 </main></body></html>
