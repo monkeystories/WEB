@@ -14,3 +14,6 @@
 .chapter-unlock button{margin:0 auto}
 .reader-dark .chapter-unlock{background:#202a37;border-color:#3b4656}
 .reader-dark .chapter-unlock h3{color:#e8eaf0}
+
+/* Single-chapter reader and navigation */
+.chapter-navigation{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px 0 26px;padding:14px 0;border-bottom:1px solid var(--line);font-size:13px}.chapter-navigation a{display:inline-block;padding:10px 14px;border:1px solid var(--line);border-radius:5px;text-decoration:none;color:var(--accent);font-weight:600}.chapter-navigation .is-disabled{opacity:.35;pointer-events:none}.chapter-navigation span{color:var(--muted);font-size:12px}.bottom-chapter-navigation{border-top:1px solid var(--line);border-bottom:0;margin:28px 0}.reader-dark .chapter-navigation{border-color:#303744}@media(max-width:560px){.chapter-navigation{gap:6px;font-size:11px}.chapter-navigation a{padding:9px 10px}.chapter-navigation span{display:none}}
