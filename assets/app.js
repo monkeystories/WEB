@@ -9,7 +9,7 @@
  function render(){const q=$('#search').value.trim().toLocaleLowerCase('en');const c=$('#category').value;const list=posts.filter(p=>(!c||p.category_id===c)&&(!q||(p.title+' '+(p.excerpt||'')).toLocaleLowerCase('en').includes(q)));$('#story-grid').innerHTML=list.map((p,i)=>card(p)+(i===5?'<div class="ad-slot home-mid-ad" data-ad-slot="home_inline" hidden></div>':'')).join('');$('#status').textContent=list.length?list.length+' stories':'No matching stories found.';loadAds()}
  async function load(){if(!client){$('#status').textContent='Supabase is not configured.';return}const {data,error}=await client.from('posts').select('id,title,slug,excerpt,cover_url,category_id,language,published_at,featured,categories(name)').eq('status','published').order('featured',{ascending:false}).order('published_at',{ascending:false});if(error){$('#status').textContent='Could not load the library: '+error.message;return}posts=data||[];const cats=[...new Map(posts.filter(p=>p.category_id).map(p=>[p.category_id,{id:p.category_id,name:p.categories?.name||'Other'}])).values()];$('#category').innerHTML='<option value="">All Categories</option>'+cats.map(c=>`<option value="${c.id}">${escape(c.name)}</option>`).join('');render()}
 
- function isSafeStaticAd(markup){return !!markup&&!/<\\s*(script|iframe|object|embed|form|video|audio)\\b|\\bon[a-z]+\\s*=|javascript:|data:text\\/html/i.test(markup)}
+ function isSafeStaticAd(markup){return !!markup&&!/<\s*(script|iframe|object|embed|form|video|audio)\b|\bon[a-z]+\s*=|javascript:|data:text\/html/i.test(markup)}
  async function loadAds(){
   const [{data:settingsRow,error:settingsError},{data,error}]=await Promise.all([
    client.from('cms_settings').select('settings').eq('id',1).maybeSingle(),
