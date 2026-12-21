@@ -1,3 +1,33 @@
 <!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Đọc truyện — Monkeystories</title><link rel="stylesheet" href="assets/styles.css"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0"></script><script src="assets/config.js"></script></head><body><header class="top"><a class="brand" href="./">MONKEY<span>STORIES</span></a><a href="./">← Thư viện</a></header><main class="reader" id="reader">Đang tải truyện…</main><script>
-(async()=>{const root=document.querySelector('#reader'),id=new URLSearchParams(location.search).get('id'),c=window.supabase.createClient(MONKEYSTORIES_CONFIG.SUPABASE_URL,MONKEYSTORIES_CONFIG.SUPABASE_PUBLISHABLE_KEY);if(!id){root.textContent='Không tìm thấy truyện.';return}const {data:p,error}=await c.from('posts').select('id,title,excerpt,content,categories(name)').eq('id',id).maybeSingle();if(error||!p){root.textContent='Truyện không tồn tại hoặc chưa được xuất bản.';return}document.title=p.title+' — Monkeystories';let html='<p class="eyebrow">'+(p.categories?.name||'MONKEYSTORIES')+'</p><h1>'+esc(p.title)+'</h1><p>'+esc(p.excerpt||'')+'</p>';const {data:chs}=await c.from('chapters').select('id,title,chapter_number,content,is_locked').eq('post_id',id).eq('status','published').order('chapter_number');for(const ch of chs||[]){html+='<article class="chapter"><p class="eyebrow">CHƯƠNG '+ch.chapter_number+'</p><h2>'+esc(ch.title)+'</h2>'+(ch.is_locked?'<p>Chương này đang được khóa. Tính năng mở khóa sẽ khả dụng sau khi cấu hình xác minh quảng cáo.</p>':'<p>'+esc(ch.content).replace(/\n/g,'</p><p>')+'</p>')+'</article>'}if(!chs?.length&&p.content)html+='<article class="chapter"><p>'+esc(p.content).replace(/\n/g,'</p><p>')+'</p></article>';root.innerHTML=html;await c.from('analytics_events').insert({event_name:'story_view',post_id:id});function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}})();
+(async()=>{
+ const root=document.querySelector('#reader'),id=new URLSearchParams(location.search).get('id');
+ const db=window.supabase.createClient(MONKEYSTORIES_CONFIG.SUPABASE_URL,MONKEYSTORIES_CONFIG.SUPABASE_PUBLISHABLE_KEY);
+ const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ if(!id){root.textContent='Không tìm thấy truyện.';return}
+ const [{data:p,error},{data:{session}}]=await Promise.all([
+  db.from('posts').select('id,title,excerpt,content,categories(name)').eq('id',id).maybeSingle(),
+  db.auth.getSession()
+ ]);
+ if(error||!p){root.textContent='Truyện không tồn tại hoặc chưa được xuất bản.';return}
+ document.title=p.title+' — Monkeystories';
+ let html='<p class="eyebrow">'+esc(p.categories?.name||'MONKEYSTORIES')+'</p><h1>'+esc(p.title)+'</h1><p>'+esc(p.excerpt||'')+'</p><div id="bookmark-area"></div>';
+ const {data:chs}=await db.from('chapters').select('id,title,chapter_number,content,is_locked').eq('post_id',id).eq('status','published').order('chapter_number');
+ for(const ch of chs||[]){
+  html+='<article class="chapter"><p class="eyebrow">CHƯƠNG '+ch.chapter_number+'</p><h2>'+esc(ch.title)+'</h2>'+(ch.is_locked?'<p>Chương này đang được khóa. Chức năng mở khóa sẽ được bật sau khi tích hợp xác minh phần thưởng từ nhà cung cấp quảng cáo.</p>':'<p>'+esc(ch.content).replace(/\n/g,'</p><p>')+'</p>')+'</article>';
+ }
+ if(!chs?.length&&p.content)html+='<article class="chapter"><p>'+esc(p.content).replace(/\n/g,'</p><p>')+'</p></article>';
+ html+='<section class="chapter"><h2>Bình luận</h2><div id="comments">Đang tải bình luận…</div><form id="comment-form" hidden><label>Viết bình luận<textarea id="comment-body" rows="4" maxlength="3000" required style="width:100%;padding:12px;border:1px solid #e4e0d8"></textarea></label><button class="primary">Gửi bình luận</button><p id="comment-msg" class="small"></p></form><p id="comment-login" class="small"></p></section>';
+ root.innerHTML=html;
+ const {data:existing}=session?await db.from('bookmarks').select('post_id').eq('user_id',session.user.id).eq('post_id',id).maybeSingle():{data:null};
+ document.querySelector('#bookmark-area').innerHTML=session?'<button id="bookmark" class="primary">'+(existing?'Đã lưu ★':'Lưu truyện ☆')+'</button>':'<p class="small">Đăng nhập trên trang chủ để lưu truyện.</p>';
+ document.querySelector('#bookmark')?.addEventListener('click',async()=>{
+  const {data:cur}=await db.from('bookmarks').select('post_id').eq('user_id',session.user.id).eq('post_id',id).maybeSingle();
+  const r=cur?await db.from('bookmarks').delete().eq('user_id',session.user.id).eq('post_id',id):await db.from('bookmarks').insert({user_id:session.user.id,post_id:id});
+  if(!r.error)document.querySelector('#bookmark').textContent=cur?'Lưu truyện ☆':'Đã lưu ★';
+ });
+ const {data:comments}=await db.from('comments').select('body,created_at').eq('post_id',id).eq('status','approved').order('created_at',{ascending:false});
+ document.querySelector('#comments').innerHTML=(comments||[]).map(c=>'<div class="chapter"><p>'+esc(c.body)+'</p><span class="small">'+new Date(c.created_at).toLocaleString('vi-VN')+'</span></div>').join('')||'<p class="small">Chưa có bình luận được duyệt.</p>';
+ if(session){document.querySelector('#comment-form').hidden=false;document.querySelector('#comment-form').onsubmit=async e=>{e.preventDefault();const body=document.querySelector('#comment-body').value.trim();const r=await db.from('comments').insert({post_id:id,user_id:session.user.id,body,status:'pending'});document.querySelector('#comment-msg').textContent=r.error?.message||'Bình luận đã gửi và đang chờ duyệt.';if(!r.error)e.target.reset()}}else{document.querySelector('#comment-login').textContent='Đăng nhập để gửi bình luận. Bình luận sẽ được duyệt trước khi hiển thị.'}
+ await db.from('analytics_events').insert({event_name:'story_view',post_id:id,user_id:session?.user?.id||null});
+})();
 </script></main></body></html>
