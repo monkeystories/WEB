@@ -51,7 +51,9 @@
   if(!provider||typeof provider.showRewardedAd!=='function'){status.textContent='Rewarded ads are not configured yet. This chapter remains locked.';return}
   button.disabled=true;status.textContent='Loading rewarded ad…';
   try{const result=await provider.showRewardedAd({chapterId,postId:p.id});
-   if(result?.verified!==true){status.textContent='The ad view was not verified. Please try again.';button.disabled=false;return}
+   if(!result?.proof||!result?.provider){status.textContent='The ad provider did not return verification data. The chapter remains locked.';button.disabled=false;return}
+   const {data:verification,error:verificationError}=await db.functions.invoke('verify-rewarded-ad',{body:{provider:result.provider,proof:result.proof,chapterId,postId:p.id}});
+   if(verificationError||verification?.verified!==true){status.textContent='The server could not verify this ad view. The chapter remains locked.';button.disabled=false;return}
    const section=button.closest('.chapter-unlock'),chapter=button.closest('.reader-chapter');chapter.querySelector('.chapter-content').insertAdjacentHTML('beforeend',lockedChapterParts.get(lockId)||'');lockedChapterParts.delete(lockId);section.remove();
   }catch(error){status.textContent='The rewarded ad could not be completed. Please try again.';button.disabled=false;console.warn(error)}
  }));
