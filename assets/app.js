@@ -14,5 +14,5 @@
  let signup=false;$('#auth-toggle').addEventListener('click',()=>{signup=!signup;$('#auth-title').textContent=signup?'Create Account':'Sign In';$('#auth-submit').textContent=signup?'Sign Up':'Sign In';$('#name-label').hidden=!signup;$('#auth-toggle').textContent=signup?'Already have an account? Sign in':'Create an account'});
  $('#auth-submit').addEventListener('click',async()=>{if(!client)return;const email=$('#email').value,password=$('#password').value;let r;if(signup)r=await client.auth.signUp({email,password,options:{data:{display_name:$('#display-name').value||'Reader'}}});else r=await client.auth.signInWithPassword({email,password});$('#auth-message').textContent=r.error?.message||(signup?'Check your email to confirm your account.':'Signed in successfully.');if(!r.error&&!signup){$('#auth').close();account()}});
  $('#search').addEventListener('input',render);$('#category').addEventListener('change',render);
- if(client){client.auth.onAuthStateChange(()=>account());account();load();loadAds()}else load();
+ if(client){client.auth.onAuthStateChange(()=>setTimeout(account,0));account();load();loadAds()}else load();
 })();
