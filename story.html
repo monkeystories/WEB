@@ -89,8 +89,20 @@
   await db.from('reading_history').upsert({user_id:session.user.id,post_id:p.id,chapter_id:current?.id||null,progress:0,updated_at:new Date().toISOString()},{onConflict:'user_id,post_id'});
  }else document.querySelector('#comment-login').textContent='Sign in to post a comment. Comments are reviewed before they appear.';
  await db.rpc('record_story_view',{p_post_id:p.id,p_chapter_id:current?.id||null});
- const {data:adSlots}=await db.from('ad_slots').select('slot_key,label,height_px,ad_code,enabled').in('slot_key',['story_top','chapter_mid','reader_footer']);
- (adSlots||[]).forEach(slot=>{if(!slot.enabled||!slot.ad_code)return;const host=document.querySelector('[data-ad-slot="'+slot.slot_key+'"]');if(!host)return;const frame=document.createElement('iframe');frame.title=slot.label||'Advertisement';frame.loading='lazy';frame.setAttribute('sandbox','allow-scripts allow-popups');frame.style.cssText='width:100%;height:'+Math.min(1200,Math.max(50,Number(slot.height_px)||250))+'px;border:0';frame.srcdoc=slot.ad_code;host.replaceChildren(frame);host.hidden=false});
+ const [{data:adSettings},{data:adSlots}]=await Promise.all([
+  db.from('cms_settings').select('settings').eq('id',1).maybeSingle(),
+  db.from('ad_slots').select('slot_key,label,height_px,ad_code,enabled').in('slot_key',['story_top','chapter_mid','reader_footer'])
+ ]);
+ const isSafeStaticAd=markup=>!!markup&&!/<\\s*(script|iframe|object|embed|form|video|audio)\\b|\\bon[a-z]+\\s*=|javascript:|data:text\\/html/i.test(markup);
+ if(adSettings?.settings?.adsEnabled===true){
+  (adSlots||[]).forEach(slot=>{
+   if(!slot.enabled||!isSafeStaticAd(slot.ad_code))return;
+   const host=document.querySelector('[data-ad-slot="'+slot.slot_key+'"]');if(!host)return;
+   const frame=document.createElement('iframe');frame.title=slot.label||'Advertisement';frame.loading='lazy';frame.setAttribute('sandbox','allow-popups-to-escape-sandbox');
+   frame.style.cssText='width:100%;height:'+Math.min(1200,Math.max(50,Number(slot.height_px)||250))+'px;border:0';
+   frame.srcdoc=slot.ad_code;host.replaceChildren(frame);host.hidden=false;
+  });
+ }
 })();
 </script>
 </main></body></html>
