@@ -15,6 +15,7 @@
 <script>
 (async()=>{
  const root=document.querySelector('#reader'),params=new URLSearchParams(location.search),id=params.get('id'),slug=params.get('slug'),requestedChapter=params.get('chapter'),cfg=window.MONKEYSTORIES_CONFIG||{};
+ try {
  if(!window.supabase||!cfg.SUPABASE_URL||!cfg.SUPABASE_PUBLISHABLE_KEY){root.textContent='The reading service is not configured.';return}
  const db=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_PUBLISHABLE_KEY);
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -33,7 +34,10 @@
   return {preview:safe(left.innerHTML),locked:safe(right.innerHTML)};
  };
  const postQuery=id?db.from('posts').select('id,title,slug,excerpt,content,cover_url,language,seo_title,seo_description,categories(name)').eq('id',id):db.from('posts').select('id,title,slug,excerpt,content,cover_url,language,seo_title,seo_description,categories(name)').eq('slug',slug||'');
- const [{data:p,error},{data:{session}}]=await Promise.all([postQuery.eq('status','published').maybeSingle(),db.auth.getSession()]);
+ const {data:p,error}=await Promise.race([
+  postQuery.eq('status','published').maybeSingle(),
+  new Promise((_,reject)=>setTimeout(()=>reject(new Error('Story request timed out. Please refresh the page.')),12000))
+ ]);
  if(error||!p){root.textContent='This story does not exist or has not been published.';return}
  document.title=(p.seo_title||p.title)+' — Monkeystories';
  const {data:chapters,error:chapterError}=await db.from('chapters').select('id,title,chapter_number,content,is_locked,status,published_at,sort_order').eq('post_id',p.id).eq('status','published').order('sort_order',{ascending:true}).order('chapter_number',{ascending:true});
@@ -57,6 +61,14 @@
  else{html+='<p class="small">This story has no published chapters yet.</p>'}
  html+='<div data-ad-slot="reader_footer" hidden class="reader-ad"></div><section class="chapter comments-section"><h2>Comments</h2><div id="comments">Loading comments…</div><form id="comment-form" hidden><label>Write a comment<textarea id="comment-body" rows="4" maxlength="3000" required></textarea></label><button class="primary">Post Comment</button><p id="comment-msg" class="small"></p></form><p id="comment-login" class="small"></p></section>';
  root.innerHTML=html;
+ let session=null;
+ try{
+  const authResult=await Promise.race([
+   db.auth.getSession(),
+   new Promise((_,reject)=>setTimeout(()=>reject(new Error('Account session lookup timed out')),5000))
+  ]);
+  session=authResult.data?.session||null;
+ }catch(authError){console.warn('Account session unavailable; continuing as guest.',authError)}
  const unlockSection=document.querySelector('.chapter-unlock');
  if(unlockSection){
   const button=unlockSection.querySelector('.unlock-chapter'),status=unlockSection.querySelector('.unlock-status'),chapterNode=document.querySelector('.reader-chapter'),provider=window.MONKEYSTORIES_REWARDED_ADS;
@@ -102,6 +114,10 @@
    frame.style.cssText='width:100%;height:'+Math.min(1200,Math.max(50,Number(slot.height_px)||250))+'px;border:0';
    frame.srcdoc=slot.ad_code;host.replaceChildren(frame);host.hidden=false;
   });
+ }
+ }catch(fatalError){
+  console.error('Monkeystories reader failed:',fatalError);
+  root.textContent='We could not load this story. Please refresh the page. If the problem continues, contact the site administrator.';
  }
 })();
 </script>
