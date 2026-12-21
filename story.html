@@ -5,7 +5,7 @@
  const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  if(!id){root.textContent='Story not found.';return}
  const [{data:p,error},{data:{session}}]=await Promise.all([
-  db.from('posts').select('id,title,excerpt,content,categories(name)').eq('id',id).maybeSingle(),
+  db.from('posts').select('id,title,excerpt,content,categories(name)').eq('id',id).eq('status','published').maybeSingle(),
   db.auth.getSession()
  ]);
  if(error||!p){root.textContent='This story does not exist or has not been published.';return}
@@ -26,7 +26,7 @@
   if(!r.error)document.querySelector('#bookmark').textContent=cur?'Bookmark ☆':'Saved ★';
  });
  const {data:comments}=await db.from('comments').select('body,created_at').eq('post_id',id).eq('status','approved').order('created_at',{ascending:false});
- document.querySelector('#comments').innerHTML=(comments||[]).map(c=>'<div class="chapter"><p>'+esc(c.body)+'</p><span class="small">'+new Date(c.created_at).toLocaleString('vi-VN')+'</span></div>').join('')||'<p class="small">No approved comments yet.</p>';
+ document.querySelector('#comments').innerHTML=(comments||[]).map(c=>'<div class="chapter"><p>'+esc(c.body)+'</p><span class="small">'+new Date(c.created_at).toLocaleString('en-US')+'</span></div>').join('')||'<p class="small">No approved comments yet.</p>';
  if(session){document.querySelector('#comment-form').hidden=false;document.querySelector('#comment-form').onsubmit=async e=>{e.preventDefault();const body=document.querySelector('#comment-body').value.trim();const r=await db.from('comments').insert({post_id:id,user_id:session.user.id,body,status:'pending'});document.querySelector('#comment-msg').textContent=r.error?.message||'Your comment has been submitted and is awaiting moderation.';if(!r.error)e.target.reset()}}else{document.querySelector('#comment-login').textContent='Sign in to post a comment. Comments are reviewed before they appear.'}
  await db.from('analytics_events').insert({event_name:'story_view',post_id:id,user_id:session?.user?.id||null});
 })();
